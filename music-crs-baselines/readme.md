@@ -104,6 +104,35 @@ python run_inference_blindset.py --tid llama1b_bert_blindset_B --batch_size 16
 
 ---
 
+## Local web demo
+
+From `music-crs-baselines`, activate the environment you use for `run_blind_inference.py` and install the web dependencies. In a second terminal, start Ollama with `ollama serve` if it is off and make sure `qwen3:8b` is installed.
+
+```bash
+python -m pip install fastapi uvicorn
+python -m demo_web.app --ranker models/v5/ranker.txt --device cpu --responses --port 8000
+```
+
+Open [the local demo](http://127.0.0.1:8000). Enter a request, then pick the track you wanted from the top 20 or the catalogue search. The demo scores that pick against the full ranked pool and uses it as the played track for your next request. Use **Undo** to discard the pending turn or remove the latest completed one. **Export** downloads the completed TalkPlayData messages and per-turn metrics as JSON. Sessions live in server memory.
+
+Point `--ranker` at a trained LightGBM model with `ranker_features.json` next to it. `--models` and `--planner-model` override the blind inference defaults. **Fast mode** skips planning for an individual turn. `--no-responses` disables reply generation, which is also off by default.
+
+![Local demo showing conversation history, a selected Fleetwood Mac track at rank 3, catalogue search, and session metrics](demo_web/screenshot.png)
+
+### Measured timings
+
+Startup loaded 47,071 tracks and 20 retrievers in **61.36 s** on Windows with an Intel Core i7-13650HX and an NVIDIA GeForce RTX 3050 Laptop GPU (6 GB). Retrieval and ranking used `--device cpu`. Ollama reported a 30% CPU / 70% GPU split for `qwen3:8b`. The run used `models/v5/ranker.txt`, cached datasets and `--responses`.
+
+| Turn | Planner (s) | Retrieval (s) | Features (s) | Ranking (s) | Reply (s) | Browser total (s) | Pool |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First request, normal, cold Ollama | 16.915 | 0.811 | 0.364 | 0.019 | 8.820 | 27.04 | 164 |
+| Follow-up, normal | 8.374 | 0.473 | 0.617 | 0.020 | 4.484 | 14.02 | 592 |
+| Same follow-up and anchor, fast | 0.000 | 0.219 | 0.650 | 0.023 | 3.232 | 4.18 | 722 |
+
+Run `python test_demo_web.py` for the offline API and catalogue checks.
+
+---
+
 ## Custom Configuration
 
 Create a config file in `config/`:

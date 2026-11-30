@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music CRS · Local demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f5f4ef; --paper: #fffefa; --ink: #1d2522; --muted: #54615b;
+      --line: #dedfd6; --green: #205848; --wash: #e6f1e9; --gold: #fff0d3;
+      font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+      color: var(--ink); background: var(--canvas);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    h1, h2, h3, p { margin: 0; }
+    button, input, textarea { font: inherit; }
+    button, .button {
+      border: 1px solid var(--line); padding: .45rem .7rem; border-radius: 7px;
+      background: var(--paper); color: var(--ink); cursor: pointer; text-decoration: none;
+    }
+    button:hover:not(:disabled), .button:hover { background: var(--wash); border-color: #a9baa9; }
+    button:disabled, .button[aria-disabled="true"] { opacity: .54; cursor: default; }
+    :focus-visible { outline: 3px solid #277655; outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    .bar {
+      background: #182c26; color: #fffefa; padding: 1rem clamp(1rem, 3vw, 3rem);
+      display: flex; align-items: center; gap: .9rem;
+    }
+    .mark { display: flex; gap: 3px; align-items: center; width: 32px; height: 32px; justify-content: center; }
+    .mark i { display: block; width: 4px; border-radius: 3px; background: #afdfb7; height: 12px; }
+    .mark i:nth-child(2) { height: 24px; }
+    .mark i:nth-child(3) { height: 18px; }
+    .mark i:nth-child(4) { height: 9px; }
+    h1 { font-size: 1.26rem; font-weight: 680; letter-spacing: -.025em; }
+    .bar small { margin-left: auto; color: #d5e6db; }
+    main {
+      display: grid; grid-template-columns: minmax(260px, 1fr) minmax(350px, 1.55fr) minmax(290px, 1fr);
+      gap: 1rem; padding: 1.2rem clamp(1rem, 3vw, 3rem); max-width: 1760px; margin: auto;
+      align-items: start;
+    }
+    .panel { border: 1px solid var(--line); border-radius: 13px; background: var(--paper); min-width: 0; }
+    .panel-head { padding: 1rem 1.05rem .8rem; border-bottom: 1px solid var(--line); }
+    .panel-head h2 { font-size: 1.12rem; letter-spacing: -.025em; }
+    .panel-head p, .subtle { color: var(--muted); font-size: .84rem; }
+    .stack { display: grid; gap: 1rem; min-width: 0; }
+    .chat-body { display: grid; gap: .8rem; padding: 1rem; max-height: 53vh; overflow: auto; min-height: 220px; }
+    .chat-turn { display: grid; gap: .55rem; align-content: start; }
+    .bubble {
+      width: fit-content; max-width: 96%; border-radius: 10px; background: #eeeee7; padding: .65rem .8rem;
+      overflow-wrap: anywhere; white-space: pre-wrap;
+    }
+    .bubble.user { justify-self: end; background: #dfeee5; border-bottom-right-radius: 3px; }
+    .bubble.assistant { border-bottom-left-radius: 3px; }
+    .played { color: var(--green); font-size: .82rem; font-weight: 650; overflow-wrap: anywhere; }
+    .fast { display: inline-block; background: var(--gold); color: #654315; border-radius: 5px; padding: .15rem .35rem; font-size: .77rem; }
+    .chat-form { display: grid; gap: .6rem; padding: 1rem; border-top: 1px solid var(--line); }
+    .chat-form label, .search-box label { font-size: .84rem; font-weight: 650; }
+    textarea, input[type="search"] {
+      width: 100%; padding: .6rem .7rem; border: 1px solid #cbd2c9; border-radius: 8px; color: var(--ink); background: #fff;
+    }
+    textarea { resize: vertical; min-height: 4rem; }
+    .chat-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; }
+    .primary { color: #fff; background: var(--green); border-color: var(--green); font-weight: 650; }
+    .primary:hover:not(:disabled) { color: #fff; background: #163f34; }
+    .progress { display: flex; align-items: center; gap: .55rem; color: var(--green); font-size: .85rem; }
+    .spinner { width: .9rem; height: .9rem; border: 2px solid #abc6b5; border-top-color: var(--green); border-radius: 50%; animation: spin 850ms linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+    .error { background: #fbe8e1; color: #762d21; margin: 1rem auto 0; max-width: 92%; padding: .7rem .9rem; border-radius: 8px; }
+    .results { padding: .8rem; display: grid; gap: .55rem; max-height: calc(100dvh - 210px); min-height: 180px; overflow: auto; }
+    .card {
+      background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: .65rem;
+      display: grid; grid-template-columns: 1.45rem minmax(0, 1fr) auto; align-items: start; gap: .55rem;
+    }
+    .card.selected { background: var(--wash); border-color: #85b79b; }
+    .card h3, .search-item strong { font-size: .95rem; line-height: 1.27; overflow-wrap: anywhere; }
+    .rank { color: var(--green); font-variant-numeric: tabular-nums; font-weight: 700; font-size: .88rem; }
+    .track-detail { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+    .tag-list { font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+    .badges { display: flex; flex-wrap: wrap; gap: .24rem; margin-top: .33rem; }
+    .badge { font-size: .69rem; color: #314d42; background: #edf1eb; padding: .1rem .33rem; border-radius: 4px; overflow-wrap: anywhere; }
+    .pick { font-size: .76rem; white-space: nowrap; }
+    .outcome { margin: .8rem .8rem 0; padding: .65rem .75rem; background: var(--gold); border-radius: 8px; font-size: .85rem; overflow-wrap: anywhere; }
+    .outcome.hit { background: var(--wash); color: var(--green); }
+    .search-box { display: grid; gap: .45rem; padding: .8rem; }
+    .search-results { max-height: 32vh; overflow: auto; min-height: 3rem; }
+    .search-item { display: flex; align-items: start; justify-content: space-between; gap: .55rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+    .search-item > div { min-width: 0; }
+    .session-content { padding: .8rem; display: grid; gap: .7rem; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
+    .stat { background: #eeefe8; border-radius: 8px; padding: .48rem .65rem; }
+    .stat strong { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; line-height: 1.25; }
+    .stat span { font-size: .76rem; color: var(--muted); }
+    .session-actions { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .79rem; }
+    .table-wrap { overflow: auto; max-height: 24vh; }
+    table { border-collapse: collapse; width: 100%; font-size: .75rem; }
+    th, td { text-align: left; padding: .32rem .28rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+    th { color: var(--muted); position: sticky; top: 0; background: var(--paper); }
+    th:last-child, td:last-child { text-align: right; }
+    details { padding: .7rem .9rem; }
+    summary { cursor: pointer; font-weight: 650; font-size: .86rem; }
+    pre { font-size: .75rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; }
+    @media (max-width: 1050px) {
+      main { grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.35fr); }
+      .stack { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; align-items: start; }
+      .results { max-height: 69vh; }
+    }
+    @media (max-width: 620px) {
+      main, .stack { grid-template-columns: minmax(0, 1fr); }
+      .results { max-height: 65vh; }
+      .chat-body { min-height: 130px; }
+      .card { grid-template-columns: 1.3rem minmax(0, 1fr); }
+      .card .pick { grid-column: 2; width: fit-content; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <h1>Music CRS</h1><small>Local demo</small>
+  </header>
+  <div class="error" id="error" role="alert" hidden></div>
+  <main>
+    <section class="panel" aria-labelledby="chat-title">
+      <header class="panel-head"><h2 id="chat-title">Conversation</h2><p>Ask for music, then pick the track you wanted.</p></header>
+      <div class="chat-body" id="chat" role="log" aria-label="Conversation transcript"></div>
+      <form class="chat-form" id="chat-form">
+        <label for="message">Your request</label>
+        <textarea id="message" rows="2" placeholder="Find me something mellow for a late-night drive…" required></textarea>
+        <div class="chat-actions">
+          <label><input type="checkbox" id="fast"> Fast mode</label>
+          <button class="primary" id="send" type="submit">Recommend</button>
+        </div>
+        <div class="progress" id="progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="stage"></span></div>
+        <p class="subtle" id="chat-note" hidden>Pick a gold track to continue.</p>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="recommend-title">
+      <header class="panel-head"><h2 id="recommend-title">Top 20 recommendations</h2><p id="pool-summary">Ranked tracks will appear here.</p></header>
+      <div class="outcome" id="outcome" role="status" hidden></div>
+      <div class="results" id="recommendations"></div>
+    </section>
+
+    <aside class="stack" aria-label="Catalogue and session">
+      <section class="panel" aria-labelledby="catalogue-title">
+        <header class="panel-head"><h2 id="catalogue-title">Catalogue search</h2><p>Pick a gold track from the full catalogue.</p></header>
+        <div class="search-box">
+          <label for="search">Title, artist or album</label>
+          <input type="search" id="search" placeholder="Search tracks…" autocomplete="off">
+          <div class="search-results subtle" id="search-results" aria-live="polite">Search all 47,071 tracks.</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="session-title">
+        <header class="panel-head"><h2 id="session-title">Session</h2><p id="turn-counter">Turn 1</p></header>
+        <div class="session-content">
+          <div class="stats">
+            <div class="stat"><strong id="mean-ndcg">—</strong><span>Mean nDCG@20</span></div>
+            <div class="stat"><strong id="pool-rate">—</strong><span>Pool hit rate</span></div>
+          </div>
+          <div class="table-wrap" id="metrics-wrap" hidden>
+            <table aria-label="Per-turn metrics"><thead><tr><th scope="col">Turn</th><th scope="col">Request / gold</th><th scope="col">Rank</th><th scope="col">In pool</th><th scope="col">nDCG@20</th></tr></thead><tbody id="metrics"></tbody></table>
+          </div>
+          <div class="session-actions">
+            <button type="button" id="new-session">New session</button>
+            <button type="button" id="undo">Undo</button>
+            <a class="button" id="export" download>Export</a>
+          </div>
+        </div>
+      </section>
+
+      <details class="panel"><summary>Debug</summary><pre id="debug">Run a turn to see its planner state and timings.</pre></details>
+    </aside>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const node = (tag, text, className) => {
+      const element = document.createElement(tag);
+      if (text != null) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    };
+    const stageLabels = {queued: 'Waiting for recommender…', planner: 'Planning…', retrieval: 'Retrieving…', features: 'Building features…', ranking: 'Ranking…', reply: 'Writing reply…'};
+    const fastLabel = 'Fast mode — planner off, lower quality';
+    let sessionId = sessionStorage.getItem('music-crs-session');
+    let state = null, action = null, runStarted = null, searchTimer, searchVersion = 0, polling = false;
+    let searchRows = [];
+    let searchStatus = 'Search all 47,071 tracks.';
+
+    async function request(path, body) {
+      const response = await fetch(path, body === undefined ? {} : {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+      });
+      if (response.ok) return response.json();
+      const data = await response.json().catch(() => ({}));
+      const error = new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
+    const sessionPath = () => `/api/session/${sessionId}`;
+    const post = (path, fields = {}) => request(path, {session_id: sessionId, ...fields});
+    const activeTurn = () => state?.active_turn;
+    const isRunning = () => action === 'turn' || Boolean(activeTurn()?.progress);
+    const canPick = () => state?.pending && activeTurn()?.top20 && !action && !isRunning();
+    const trackName = track => [track.title, track.artist].filter(Boolean).join(' – ');
+    const number = value => value.toFixed(3);
+
+    function showError(message = '') {
+      byId('error').textContent = message;
+      byId('error').hidden = !message;
+    }
+
+    function paintProgress() {
+      const running = isRunning();
+      if (running && runStarted === null) runStarted = performance.now();
+      if (!running) runStarted = null;
+      byId('progress').hidden = !running;
+      if (running) {
+        const seconds = ((performance.now() - runStarted) / 1000).toFixed(1);
+        byId('stage').textContent = `${stageLabels[activeTurn()?.progress] || stageLabels.queued} ${seconds} s`;
+      }
+    }
+
+    function pickButton(track) {
+      const button = node('button', 'This is my track', 'pick');
+      button.type = 'button';
+      button.disabled = !canPick();
+      button.setAttribute('aria-label', `This is my track: ${trackName(track)}`);
+      button.addEventListener('click', () => selectTrack(track.track_id));
+      return button;
+    }
+
+    function renderSearch() {
+      const container = byId('search-results');
+      container.replaceChildren();
+      if (!searchRows.length) container.textContent = searchStatus;
+      for (const track of searchRows) {
+        const item = node('div', null, 'search-item');
+        const label = node('div');
+        label.append(node('strong', track.title), node('div', [track.artist, track.album].filter(Boolean).join(' · '), 'track-detail'));
+        item.append(label, pickButton(track));
+        container.append(item);
+      }
+    }
+
+    function renderChat(turn) {
+      const chat = byId('chat');
+      const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+      chat.replaceChildren();
+      const groups = new Map();
+      const completed = new Map((state?.turns || []).map(row => [row.turn_number, row]));
+      for (const message of state?.conversations || []) {
+        if (!groups.has(message.turn_number)) {
+          const group = node('div', null, 'chat-turn');
+          groups.set(message.turn_number, group);
+          const context = completed.get(message.turn_number) || turn;
+          if (context?.fast_mode) group.append(node('span', fastLabel, 'fast'));
+          chat.append(group);
+        }
+        const group = groups.get(message.turn_number);
+        if (message.role === 'music') {
+          group.append(node('div', `Played: ${trackName(completed.get(message.turn_number).gold)}`, 'played'));
+        } else if (message.content) {
+          group.append(node('div', message.content, `bubble ${message.role}`));
+        }
+      }
+      if (!groups.size) chat.append(node('p', 'Your messages and the tracks you pick will appear here.', 'subtle'));
+      if (turn?.response_notice) groups.get(turn.turn_number)?.append(node('p', turn.response_notice, 'subtle'));
+      if (nearBottom) chat.scrollTop = chat.scrollHeight;
+    }
+
+    function renderRecommendations(turn) {
+      const list = byId('recommendations');
+      const scroll = list.scrollTop;
+      list.replaceChildren();
+      const tracks = turn?.top20 || [];
+      byId('pool-summary').textContent = turn?.top20 ? `${tracks.length} shown · ${turn.pool_size} candidates in the full pool` : 'Ranked tracks will appear here.';
+      const selection = turn?.selection;
+      const outcome = byId('outcome');
+      outcome.hidden = !selection;
+      outcome.classList.toggle('hit', Boolean(selection?.in_top20));
+      if (selection) {
+        const detail = selection.in_top20 ? `Rank ${selection.rank} · nDCG ${number(selection.ndcg_at_20)}`
+          : selection.in_pool ? `Found by retrievers at rank ${selection.rank}, nDCG 0` : 'Not retrieved · nDCG 0';
+        outcome.replaceChildren(node('strong', trackName(selection.gold)), node('div', detail));
+        if (selection.sources.length) {
+          outcome.append(node('div', selection.sources.map(source => `${source.retriever} #${source.rank}`).join(' · '), 'track-detail'));
+        }
+      }
+      if (turn?.top20 && !tracks.length) list.append(node('p', 'The candidate pool is empty. You can still pick a track from the catalogue.', 'subtle'));
+      for (const track of tracks) {
+        const card = node('article', null, 'card');
+        card.classList.toggle('selected', selection?.gold.track_id === track.track_id);
+        const copy = node('div');
+        copy.append(node('h3', track.title), node('div', [track.artist, track.album, track.year].filter(Boolean).join(' · '), 'track-detail'));
+        if (track.tags.length) copy.append(node('div', track.tags.join(' · '), 'tag-list'));
+        if (track.sources.length) {
+          const badges = node('div', null, 'badges');
+          for (const source of track.sources) badges.append(node('span', `${source.retriever} #${source.rank}`, 'badge'));
+          copy.append(badges);
+        }
+        card.append(node('span', `#${track.rank}`, 'rank'), copy);
+        if (!selection) card.append(pickButton(track));
+        list.append(card);
+      }
+      list.scrollTop = scroll;
+    }
+
+    function renderSession(turn) {
+      const completed = state?.turns || [];
+      const next = state?.pending ? turn.turn_number : completed.length + 1;
+      byId('turn-counter').textContent = next > 8 ? `Turn ${next} · beyond the dataset’s 8 turns` : `Turn ${next} of 8`;
+      byId('mean-ndcg').textContent = completed.length ? number(state.mean_ndcg_at_20) : '—';
+      byId('pool-rate').textContent = completed.length ? `${(state.pool_hit_rate * 100).toFixed(0)}%` : '—';
+      byId('metrics-wrap').hidden = !completed.length;
+      const metrics = byId('metrics');
+      metrics.replaceChildren();
+      for (const row of completed) {
+        const tr = node('tr');
+        const turnCell = node('td', row.turn_number);
+        if (row.fast_mode) turnCell.append(node('div', 'Fast', 'fast'));
+        const requestCell = node('td', row.message);
+        requestCell.append(node('div', trackName(row.gold), 'track-detail'));
+        tr.append(turnCell, requestCell, node('td', row.rank ?? '—'), node('td', row.in_pool ? 'Yes' : 'No'), node('td', number(row.ndcg_at_20)));
+        metrics.append(tr);
+      }
+      const exportLink = byId('export');
+      if (completed.length && !action) exportLink.href = `${sessionPath()}/export`;
+      else exportLink.removeAttribute('href');
+      exportLink.setAttribute('aria-disabled', String(!completed.length || Boolean(action)));
+      byId('undo').disabled = !state || Boolean(action) || isRunning() || (!completed.length && !state.pending);
+      byId('new-session').disabled = Boolean(action) || isRunning();
+      byId('debug').textContent = turn?.timings ? JSON.stringify({
+        planner_state: turn.planner_state, pool_size: turn.pool_size,
+        timings_seconds: Object.fromEntries(Object.entries(turn.timings).map(([key, value]) => [key, Number(value.toFixed(4))])),
+      }, null, 2) : 'Run a turn to see its planner state and timings.';
+    }
+
+    function render() {
+      const turn = activeTurn();
+      const blocked = !state || Boolean(action) || state.pending;
+      byId('message').disabled = blocked;
+      byId('send').disabled = blocked;
+      byId('fast').disabled = blocked;
+      byId('chat-note').hidden = !state?.pending || isRunning();
+      renderChat(turn);
+      renderRecommendations(turn);
+      renderSearch();
+      renderSession(turn);
+      paintProgress();
+    }
+
+    async function refresh() {
+      state = await request(sessionPath());
+    }
+
+    async function newSession() {
+      const created = await request('/api/session', {});
+      sessionId = created.session_id;
+      sessionStorage.setItem('music-crs-session', sessionId);
+      await refresh();
+      byId('message').value = '';
+    }
+
+    async function act(name, operation) {
+      if (action) return;
+      action = name;
+      showError();
+      render();
+      try {
+        await operation();
+      } catch (error) {
+        if (sessionId) await refresh().catch(() => {});
+        showError(error.message);
+      } finally {
+        action = null;
+        render();
+      }
+    }
+
+    async function selectTrack(trackId) {
+      await act('select', async () => {
+        await post('/api/select', {track_id: trackId});
+        await refresh();
+      });
+      byId('message').focus();
+    }
+
+    byId('chat-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const message = byId('message').value.trim();
+      const fast_mode = byId('fast').checked;
+      if (message) act('turn', async () => {
+        await post('/api/turn', {message, fast_mode});
+        byId('message').value = '';
+        await refresh();
+      });
+    });
+    byId('new-session').addEventListener('click', () => act('new', newSession));
+    byId('undo').addEventListener('click', () => act('undo', async () => { state = await post('/api/undo'); }));
+
+    byId('search').addEventListener('input', event => {
+      clearTimeout(searchTimer);
+      const query = event.target.value.trim();
+      const version = ++searchVersion;
+      searchRows = [];
+      searchStatus = query ? 'Searching…' : 'Search all 47,071 tracks.';
+      renderSearch();
+      if (!query) return;
+      searchTimer = setTimeout(async () => {
+        try {
+          const rows = await request(`/api/search?${new URLSearchParams({q: query, limit: '30'})}`);
+          if (version !== searchVersion) return;
+          searchRows = rows;
+          searchStatus = 'No matching tracks.';
+        } catch (error) {
+          if (version !== searchVersion) return;
+          searchStatus = error.message;
+        }
+        renderSearch();
+      }, 150);
+    });
+
+    setInterval(paintProgress, 200);
+    setInterval(async () => {
+      if (!isRunning() || polling || !sessionId) return;
+      polling = true;
+      const requestedSession = sessionId;
+      const requestedAction = action;
+      try {
+        const next = await request(sessionPath());
+        if (requestedSession === sessionId && requestedAction === action) {
+          if (next.active_turn?.turn_number === activeTurn()?.turn_number && next.active_turn?.progress) {
+            state = next;
+            paintProgress();
+          } else {
+            state = next;
+            render();
+          }
+        }
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        polling = false;
+      }
+    }, 550);
+
+    act('load', async () => {
+      if (sessionId) {
+        try {
+          await refresh();
+          return;
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
+      }
+      await newSession();
+    });
+  </script>
+</body>
+</html>

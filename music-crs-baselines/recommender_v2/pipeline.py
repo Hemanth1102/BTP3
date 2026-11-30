@@ -285,6 +285,10 @@ class RecommenderV2:
             turn_index=turn_index,
         )
 
+        return self.rank_candidates(features)[: self.final_k]
+
+    def rank_candidates(self, features) -> List[str]:
+        """Rank the full candidate pool, preserving candidate order for ties."""
         if not features:
             return []
 
@@ -295,7 +299,7 @@ class RecommenderV2:
             key=lambda i: -scores[i],
         )
 
-        return [features[i]["track_id"] for i in order[: self.final_k]]
+        return [features[i]["track_id"] for i in order]
 
     def recommend(
         self,
