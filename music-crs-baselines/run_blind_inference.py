@@ -93,6 +93,27 @@ def fill_responses(predictions, rows, generator, response_stats):
     return results
 
 
+def build_recommender(ranker_path, metadata, *, models=None, device="cpu",
+                      planner_model="qwen3:8b", candidate_k=100):
+    from recommender_v2 import RecommenderV2
+    from recommender_v2.planner import QueryPlanner
+    from recommender_v2.planner.ollama import OllamaQwenPlanner
+    from recommender_v2.ranker import LightGBMRanker
+    from recommender_v2.training.build_dataset import DEFAULT_MODELS, build_retrievers
+
+    recommender = RecommenderV2(
+        retrievers=build_retrievers(models or DEFAULT_MODELS, device=device),
+        planner=QueryPlanner(llm=OllamaQwenPlanner(planner_model), mode="llm"),
+        candidate_k=candidate_k,
+        final_k=20,
+        ranker_path=ranker_path,
+        track_metadata=metadata,
+    )
+    if not isinstance(recommender.ranker, LightGBMRanker):
+        raise SystemExit(f"No LightGBM model loaded from {ranker_path}.")
+    return recommender
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default=DEFAULT_DATASET)
@@ -135,22 +156,10 @@ def main(argv=None):
         predictions = read_predictions(args.predictions)
         results = fill_responses(predictions[:args.limit or None], rows, generator, stats)
     else:
-        from recommender_v2 import RecommenderV2
-        from recommender_v2.planner import QueryPlanner
-        from recommender_v2.planner.ollama import OllamaQwenPlanner
-        from recommender_v2.ranker import LightGBMRanker
-        from recommender_v2.training.build_dataset import DEFAULT_MODELS, build_retrievers
-
-        recommender = RecommenderV2(
-            retrievers=build_retrievers(args.models or DEFAULT_MODELS, device=args.device),
-            planner=QueryPlanner(llm=OllamaQwenPlanner(args.planner_model), mode="llm"),
-            candidate_k=args.candidate_k,
-            final_k=20,
-            ranker_path=args.ranker,
-            track_metadata=metadata,
+        recommender = build_recommender(
+            args.ranker, metadata, models=args.models, device=args.device,
+            planner_model=args.planner_model, candidate_k=args.candidate_k,
         )
-        if not isinstance(recommender.ranker, LightGBMRanker):
-            raise SystemExit(f"No LightGBM model loaded from {args.ranker}.")
         results = predict_rows(rows, recommender, limit=args.limit, response_generator=generator, response_stats=stats)
 
     if generator is not None:

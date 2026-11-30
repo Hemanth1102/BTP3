@@ -26,5 +26,8 @@ dependencies = [
     "transformers>=4.46.3",
 ]
 
+[project.optional-dependencies]
+demo = ["fastapi", "uvicorn"]
+
 [tool.setuptools]
 packages = ["mcrs"]
