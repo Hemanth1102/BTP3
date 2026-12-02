@@ -104,6 +104,24 @@ python run_inference_blindset.py --tid llama1b_bert_blindset_B --batch_size 16
 
 ---
 
+## Train the LightGBM ranker on a laptop
+
+Use the ranker environment with LightGBM, pandas, PyArrow, and psutil. Run these PowerShell commands from `music-crs-baselines` with the feature chunks stored outside the repository.
+
+```powershell
+python -m recommender_v2.training.to_parquet 'C:\btp_data\v6\*.csv'
+$train = (Get-ChildItem 'C:\btp_data\v6\train_s*.parquet' | Sort-Object Name).FullName
+$dev = (Get-ChildItem 'C:\btp_data\v6\dev_s*.parquet' | Sort-Object Name).FullName
+python -m recommender_v2.training.train_ranker --train @train --output-dir models/v6
+python -m recommender_v2.training.train_ranker --eval-model models/v6/ranker.txt --val @dev --compare-model models/v5/ranker.txt --output-dir models/v6 --tag v6
+```
+
+The converter writes each Parquet and its feature manifest beside the source CSV. It skips existing outputs unless you pass `--overwrite`. Training accepts either format, reads one float32 feature shard at a time, and bins only queries with a retrieved gold track. Use `--val` with several files to override the default session split during training.
+
+Evaluation counts retrieval misses as zero and saves the overall metrics, paired session-bootstrap confidence intervals, and turn and user breakdowns to `models/v6/eval_v6.json` in the example above. The old model is scored using its own feature list when those columns are available. Run `python test_lowmem_training.py` for synthetic checks.
+
+---
+
 ## Custom Configuration
 
 Create a config file in `config/`:
