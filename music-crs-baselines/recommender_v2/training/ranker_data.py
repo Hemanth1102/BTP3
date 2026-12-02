@@ -53,7 +53,7 @@ class RankerShard:
     def selection(self, sessions, *, positives_only):
         mask = self.queries["session_id"].isin(sessions).to_numpy()
         if positives_only:
-            mask &= self.queries["positive"].to_numpy() == 1
+            mask = mask & (self.queries["positive"].to_numpy() == 1)
         sizes = self.queries["size"].to_numpy(dtype=np.int32)
         rows = np.flatnonzero(np.repeat(mask, sizes)).astype(np.int32)
         return rows, sizes[mask]
