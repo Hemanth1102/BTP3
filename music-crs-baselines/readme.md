@@ -110,16 +110,18 @@ From `music-crs-baselines`, activate the environment you use for `run_blind_infe
 
 ```bash
 python -m pip install fastapi uvicorn
-python -m demo_web.app --ranker models/v5/ranker.txt --device cpu --responses --port 8000
+python -m demo_web.app --compare-rankers models/v5/ranker.txt --device cpu --responses --port 8000
 ```
 
 Open [the local demo](http://127.0.0.1:8000). Enter a request, then pick the track you wanted from the top 20 or the catalogue search. The demo scores that pick against the full ranked pool and uses it as the played track for your next request. Use **Undo** to discard the pending turn or remove the latest completed one. **Export** downloads the completed TalkPlayData messages and per-turn metrics as JSON. Sessions live in server memory.
 
-Point `--ranker` at a trained LightGBM model with `ranker_features.json` next to it. `--models` and `--planner-model` override the blind inference defaults. **Fast mode** skips planning for an individual turn. `--no-responses` disables reply generation, which is also off by default.
+The demo loads `models/v6/ranker.txt` by default. Use `--ranker` to choose a different primary model with its `ranker_features.json` next to it. Pass one or more paths to `--compare-rankers` to score them, the primary model, and RRF on the same candidate pool. The session table shows each gold track's full-pool rank and nDCG@20. The recommendation cards show up to three positive LightGBM contributions and link to Spotify search. Open **Pipeline trace** on a turn to inspect the planner, retrievers, and timings.
 
-![Local demo showing conversation history, a selected Fleetwood Mac track at rank 3, catalogue search, and session metrics](demo_web/screenshot.png)
+Choose **Replay dev session** to step through any of sessions 0–199. Each turn uses the recorded earlier conversation for the ranker's inputs and picks the recorded gold automatically. The transcript still shows the demo's replies when enabled. **Fast mode** skips planning for an individual live or replay turn. `--models` and `--planner-model` override the blind inference defaults. Reply generation is off by default or with `--no-responses`.
 
-### Measured timings
+![Replay in the local demo showing the pipeline trace, why-this-track chips, Spotify links, and full-pool gold ranks under v6, RRF and v5](demo_web/screenshot.png)
+
+### Original demo timings
 
 Startup loaded 47,071 tracks and 20 retrievers in **61.36 s** on Windows with an Intel Core i7-13650HX and an NVIDIA GeForce RTX 3050 Laptop GPU (6 GB). Retrieval and ranking used `--device cpu`. Ollama reported a 30% CPU / 70% GPU split for `qwen3:8b`. The run used `models/v5/ranker.txt`, cached datasets and `--responses`.
 

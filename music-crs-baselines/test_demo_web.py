@@ -28,7 +28,7 @@ def metadata(title, artist="Test Artist", album="Test Album", popularity=0):
             "year": 2000, "genres": ["rock", "pop", "indie", "extra tag"], "popularity": popularity}
 
 
-def setup(with_generator=True):
+def setup(with_generator=True, **app_options):
     catalogue = CatalogueSearch({track: metadata(f"Song {track[-2:]}") for track in [*TRACKS, OUTSIDE]})
 
     def retrieve(name, tracks, **inputs):
@@ -53,7 +53,7 @@ def setup(with_generator=True):
     recommender.retrieve_for_ranking = Mock(wraps=recommender.retrieve_for_ranking)
     generator = SimpleNamespace(generate=Mock(return_value=SimpleNamespace(text="Try an indie track.")))
     client = TestClient(create_app(recommender, catalogue, generator if with_generator else None,
-                                   response_notice=None if with_generator else NO_GENERATOR))
+                                   response_notice=None if with_generator else NO_GENERATOR, **app_options))
     return client, recommender, generator
 
 
