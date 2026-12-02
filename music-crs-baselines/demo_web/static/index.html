@@ -15,7 +15,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; }
     h1, h2, h3, p { margin: 0; }
-    button, input, textarea { font: inherit; }
+    button, input, textarea, select { font: inherit; }
     button, .button {
       border: 1px solid var(--line); padding: .45rem .7rem; border-radius: 7px;
       background: var(--paper); color: var(--ink); cursor: pointer; text-decoration: none;
@@ -57,7 +57,7 @@
     .fast { display: inline-block; background: var(--gold); color: #654315; border-radius: 5px; padding: .15rem .35rem; font-size: .77rem; }
     .chat-form { display: grid; gap: .6rem; padding: 1rem; border-top: 1px solid var(--line); }
     .chat-form label, .search-box label { font-size: .84rem; font-weight: 650; }
-    textarea, input[type="search"] {
+    textarea, input[type="search"], select {
       width: 100%; padding: .6rem .7rem; border: 1px solid #cbd2c9; border-radius: 8px; color: var(--ink); background: #fff;
     }
     textarea { resize: vertical; min-height: 4rem; }
@@ -81,6 +81,10 @@
     .tag-list { font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
     .badges { display: flex; flex-wrap: wrap; gap: .24rem; margin-top: .33rem; }
     .badge { font-size: .69rem; color: #314d42; background: #edf1eb; padding: .1rem .33rem; border-radius: 4px; overflow-wrap: anywhere; }
+    .why { margin-top: .45rem; }
+    .why .badge { color: #205848; background: #e1f0e5; }
+    .card-actions { display: grid; justify-items: end; gap: .25rem; white-space: nowrap; }
+    .spotify { color: var(--green); font-size: .75rem; }
     .pick { font-size: .76rem; white-space: nowrap; }
     .outcome { margin: .8rem .8rem 0; padding: .65rem .75rem; background: var(--gold); border-radius: 8px; font-size: .85rem; overflow-wrap: anywhere; }
     .outcome.hit { background: var(--wash); color: var(--green); }
@@ -102,6 +106,23 @@
     th:last-child, td:last-child { text-align: right; }
     details { padding: .7rem .9rem; }
     summary { cursor: pointer; font-weight: 650; font-size: .86rem; }
+    .trace { border: 1px solid var(--line); border-radius: 7px; padding: .35rem .55rem; }
+    .trace summary { font-size: .79rem; color: var(--green); }
+    .trace-content { display: grid; gap: .35rem; margin-top: .4rem; }
+    .trace dt { font-weight: 650; }
+    .trace dl, .trace dd { margin: 0; }
+    .trace-retrievers { max-height: 11rem; overflow: auto; }
+    .trace table { table-layout: fixed; }
+    .trace th:first-child { width: 53%; }
+    .trace td:first-child { white-space: normal; overflow-wrap: anywhere; }
+    .trace .found { color: var(--green); font-weight: 650; }
+    .comparison th:not(:first-child), .comparison td:not(:first-child) { text-align: right; white-space: nowrap; }
+    .comparison caption { text-align: left; color: var(--muted); padding-bottom: .25rem; }
+    dialog { max-width: min(28rem, calc(100vw - 2rem)); color: var(--ink); background: var(--paper); }
+    dialog::backdrop { background: #182c26a6; }
+    dialog form { display: grid; gap: .65rem; padding: 1rem; }
+    dialog h2 { font-size: 1.15rem; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .45rem; }
     pre { font-size: .75rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; }
     @media (max-width: 1050px) {
       main { grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.35fr); }
@@ -113,7 +134,7 @@
       .results { max-height: 65vh; }
       .chat-body { min-height: 130px; }
       .card { grid-template-columns: 1.3rem minmax(0, 1fr); }
-      .card .pick { grid-column: 2; width: fit-content; }
+      .card-actions { grid-column: 2; justify-items: start; }
     }
   </style>
 </head>
@@ -125,14 +146,15 @@
   <div class="error" id="error" role="alert" hidden></div>
   <main>
     <section class="panel" aria-labelledby="chat-title">
-      <header class="panel-head"><h2 id="chat-title">Conversation</h2><p>Ask for music, then pick the track you wanted.</p></header>
+      <header class="panel-head"><h2 id="chat-title">Conversation</h2><p id="chat-description">Ask for music, then pick the track you wanted.</p></header>
       <div class="chat-body" id="chat" role="log" aria-label="Conversation transcript"></div>
       <form class="chat-form" id="chat-form">
-        <label for="message">Your request</label>
+        <label for="message" id="message-label">Your request</label>
         <textarea id="message" rows="2" placeholder="Find me something mellow for a late-night drive…" required></textarea>
         <div class="chat-actions">
           <label><input type="checkbox" id="fast"> Fast mode</label>
           <button class="primary" id="send" type="submit">Recommend</button>
+          <button class="primary" id="next-replay" type="button" hidden>Next replay turn</button>
         </div>
         <div class="progress" id="progress" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="stage"></span></div>
         <p class="subtle" id="chat-note" hidden>Pick a gold track to continue.</p>
@@ -165,8 +187,15 @@
           <div class="table-wrap" id="metrics-wrap" hidden>
             <table aria-label="Per-turn metrics"><thead><tr><th scope="col">Turn</th><th scope="col">Request / gold</th><th scope="col">Rank</th><th scope="col">In pool</th><th scope="col">nDCG@20</th></tr></thead><tbody id="metrics"></tbody></table>
           </div>
+          <div class="table-wrap" id="comparison-wrap" hidden>
+            <table class="comparison" aria-label="Ranker comparison">
+              <caption>Gold rank / nDCG@20</caption>
+              <thead id="comparison-head"></thead><tbody id="comparison-body"></tbody>
+            </table>
+          </div>
           <div class="session-actions">
             <button type="button" id="new-session">New session</button>
+            <button type="button" id="open-replay">Replay dev session</button>
             <button type="button" id="undo">Undo</button>
             <a class="button" id="export" download>Export</a>
           </div>
@@ -176,6 +205,18 @@
       <details class="panel"><summary>Debug</summary><pre id="debug">Run a turn to see its planner state and timings.</pre></details>
     </aside>
   </main>
+  <dialog class="panel" id="replay-dialog" aria-labelledby="replay-title">
+    <form id="replay-form">
+      <h2 id="replay-title">Replay dev session</h2>
+      <p class="subtle">Step through a recorded conversation. The demo will pick the original gold track each turn.</p>
+      <label for="replay-index">Dev session</label>
+      <select id="replay-index" required></select>
+      <div class="dialog-actions">
+        <button id="cancel-replay" type="button">Cancel</button>
+        <button class="primary" type="submit">Start replay</button>
+      </div>
+    </form>
+  </dialog>
   <script>
     const byId = id => document.getElementById(id);
     const node = (tag, text, className) => {
@@ -205,7 +246,7 @@
     const post = (path, fields = {}) => request(path, {session_id: sessionId, ...fields});
     const activeTurn = () => state?.active_turn;
     const isRunning = () => action === 'turn' || Boolean(activeTurn()?.progress);
-    const canPick = () => state?.pending && activeTurn()?.top20 && !action && !isRunning();
+    const canPick = () => !state?.replay && state?.pending && activeTurn()?.top20 && !action && !isRunning();
     const trackName = track => [track.title, track.artist].filter(Boolean).join(' – ');
     const number = value => value.toFixed(3);
 
@@ -247,9 +288,46 @@
       }
     }
 
+    function pipelineTrace(turnNumber, trace, open) {
+      const drawer = node('details', null, 'trace');
+      drawer.dataset.turn = turnNumber;
+      drawer.open = open;
+      drawer.append(node('summary', `Pipeline trace · ${(trace.intent || 'planner off').replaceAll('_', ' ')} · ${trace.pool_size} candidates`));
+      const content = node('div', null, 'trace-content');
+      const entities = node('dl', null, 'subtle');
+      for (const [name, values] of [['Artists', trace.artists], ['Albums', trace.albums]]) {
+        entities.append(node('dt', name), node('dd', values.join(', ') || '—'));
+      }
+      content.append(entities, node('p', Object.entries(trace.timings).map(([name, seconds]) => `${name} ${seconds.toFixed(2)} s`).join(' · '), 'subtle'));
+      const table = node('table');
+      table.setAttribute('aria-label', 'Retriever trace');
+      const head = node('thead');
+      const headers = node('tr');
+      for (const name of ['Retriever', 'Returned', 'Gold']) {
+        const header = node('th', name);
+        header.scope = 'col';
+        headers.append(header);
+      }
+      head.append(headers);
+      const body = node('tbody');
+      for (const retriever of trace.retrievers) {
+        const row = node('tr');
+        const gold = retriever.found_gold ? `#${retriever.gold_rank}` : retriever.found_gold === false ? 'Miss' : '—';
+        row.append(node('td', retriever.name), node('td', retriever.length), node('td', gold, retriever.found_gold ? 'found' : ''));
+        body.append(row);
+      }
+      table.append(head, body);
+      const retrievers = node('div', null, 'trace-retrievers');
+      retrievers.append(table);
+      content.append(retrievers);
+      drawer.append(content);
+      return drawer;
+    }
+
     function renderChat(turn) {
       const chat = byId('chat');
       const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+      const openTraces = new Set([...chat.querySelectorAll('.trace[open]')].map(drawer => drawer.dataset.turn));
       chat.replaceChildren();
       const groups = new Map();
       const completed = new Map((state?.turns || []).map(row => [row.turn_number, row]));
@@ -270,6 +348,10 @@
       }
       if (!groups.size) chat.append(node('p', 'Your messages and the tracks you pick will appear here.', 'subtle'));
       if (turn?.response_notice) groups.get(turn.turn_number)?.append(node('p', turn.response_notice, 'subtle'));
+      for (const [turnNumber, group] of groups) {
+        const trace = (completed.get(turnNumber) || turn)?.trace;
+        if (trace) group.append(pipelineTrace(turnNumber, trace, openTraces.has(String(turnNumber))));
+      }
       if (nearBottom) chat.scrollTop = chat.scrollHeight;
     }
 
@@ -298,13 +380,31 @@
         const copy = node('div');
         copy.append(node('h3', track.title), node('div', [track.artist, track.album, track.year].filter(Boolean).join(' · '), 'track-detail'));
         if (track.tags.length) copy.append(node('div', track.tags.join(' · '), 'tag-list'));
+        if (track.explanations.length) {
+          const reasons = node('div', null, 'why');
+          reasons.append(node('strong', 'Why this track', 'tag-list'));
+          const chips = node('div', null, 'badges');
+          for (const reason of track.explanations) {
+            const chip = node('span', reason.label, 'badge');
+            chip.title = `${reason.feature} +${reason.value.toFixed(4)}`;
+            chips.append(chip);
+          }
+          reasons.append(chips);
+          copy.append(reasons);
+        }
         if (track.sources.length) {
           const badges = node('div', null, 'badges');
           for (const source of track.sources) badges.append(node('span', `${source.retriever} #${source.rank}`, 'badge'));
           copy.append(badges);
         }
-        card.append(node('span', `#${track.rank}`, 'rank'), copy);
-        if (!selection) card.append(pickButton(track));
+        const actions = node('div', null, 'card-actions');
+        if (!selection && !state?.replay) actions.append(pickButton(track));
+        const spotify = node('a', 'Open in Spotify', 'spotify');
+        spotify.href = `https://open.spotify.com/search/${encodeURIComponent([track.title, track.artist].filter(Boolean).join(' '))}`;
+        spotify.target = '_blank';
+        spotify.rel = 'noopener noreferrer';
+        actions.append(spotify);
+        card.append(node('span', `#${track.rank}`, 'rank'), copy, actions);
         list.append(card);
       }
       list.scrollTop = scroll;
@@ -313,7 +413,10 @@
     function renderSession(turn) {
       const completed = state?.turns || [];
       const next = state?.pending ? turn.turn_number : completed.length + 1;
-      byId('turn-counter').textContent = next > 8 ? `Turn ${next} · beyond the dataset’s 8 turns` : `Turn ${next} of 8`;
+      const replay = state?.replay;
+      byId('turn-counter').textContent = replay
+        ? `Dev session ${replay.index} · ${completed.length} of ${replay.turn_count} turns replayed`
+        : next > 8 ? `Turn ${next} · beyond the dataset’s 8 turns` : `Turn ${next} of 8`;
       byId('mean-ndcg').textContent = completed.length ? number(state.mean_ndcg_at_20) : '—';
       byId('pool-rate').textContent = completed.length ? `${(state.pool_hit_rate * 100).toFixed(0)}%` : '—';
       byId('metrics-wrap').hidden = !completed.length;
@@ -328,12 +431,33 @@
         tr.append(turnCell, requestCell, node('td', row.rank ?? '—'), node('td', row.in_pool ? 'Yes' : 'No'), node('td', number(row.ndcg_at_20)));
         metrics.append(tr);
       }
+      byId('comparison-wrap').hidden = !completed.length;
+      const names = Object.keys(completed[0]?.comparisons || {});
+      const headers = node('tr');
+      for (const name of ['Turn', ...names]) {
+        const header = node('th', name);
+        header.scope = 'col';
+        headers.append(header);
+      }
+      byId('comparison-head').replaceChildren(headers);
+      const comparison = byId('comparison-body');
+      comparison.replaceChildren();
+      for (const turn of completed) {
+        const row = node('tr');
+        row.append(node('td', turn.turn_number));
+        for (const name of names) {
+          const result = turn.comparisons[name];
+          row.append(node('td', `${result.rank == null ? '—' : `#${result.rank}`} / ${number(result.ndcg_at_20)}`));
+        }
+        comparison.append(row);
+      }
       const exportLink = byId('export');
       if (completed.length && !action) exportLink.href = `${sessionPath()}/export`;
       else exportLink.removeAttribute('href');
       exportLink.setAttribute('aria-disabled', String(!completed.length || Boolean(action)));
       byId('undo').disabled = !state || Boolean(action) || isRunning() || (!completed.length && !state.pending);
       byId('new-session').disabled = Boolean(action) || isRunning();
+      byId('open-replay').disabled = Boolean(action) || isRunning();
       byId('debug').textContent = turn?.timings ? JSON.stringify({
         planner_state: turn.planner_state, pool_size: turn.pool_size,
         timings_seconds: Object.fromEntries(Object.entries(turn.timings).map(([key, value]) => [key, Number(value.toFixed(4))])),
@@ -343,10 +467,18 @@
     function render() {
       const turn = activeTurn();
       const blocked = !state || Boolean(action) || state.pending;
+      const replay = state?.replay;
+      byId('chat-description').textContent = replay ? 'Replay uses recorded history and automatically picks the gold track.' : 'Ask for music, then pick the track you wanted.';
+      byId('message-label').hidden = byId('message').hidden = byId('send').hidden = Boolean(replay);
+      const nextReplay = byId('next-replay');
+      nextReplay.hidden = !replay;
+      const replayDone = replay && state.turns.length >= replay.turn_count;
+      nextReplay.disabled = blocked || Boolean(replayDone);
+      nextReplay.textContent = replayDone ? 'Replay complete' : 'Next replay turn';
       byId('message').disabled = blocked;
       byId('send').disabled = blocked;
       byId('fast').disabled = blocked;
-      byId('chat-note').hidden = !state?.pending || isRunning();
+      byId('chat-note').hidden = Boolean(replay) || !state?.pending || isRunning();
       renderChat(turn);
       renderRecommendations(turn);
       renderSearch();
@@ -358,12 +490,15 @@
       state = await request(sessionPath());
     }
 
-    async function newSession() {
-      const created = await request('/api/session', {});
+    async function useSession(created) {
       sessionId = created.session_id;
       sessionStorage.setItem('music-crs-session', sessionId);
       await refresh();
       byId('message').value = '';
+    }
+
+    async function newSession() {
+      await useSession(await request('/api/session', {}));
     }
 
     async function act(name, operation) {
@@ -402,6 +537,23 @@
     });
     byId('new-session').addEventListener('click', () => act('new', newSession));
     byId('undo').addEventListener('click', () => act('undo', async () => { state = await post('/api/undo'); }));
+    byId('open-replay').addEventListener('click', () => act('picker', async () => {
+      const indices = await request('/api/replay/sessions');
+      const picker = byId('replay-index');
+      picker.replaceChildren(...indices.map(index => new Option(`Session ${index}`, index)));
+      byId('replay-dialog').showModal();
+    }));
+    byId('cancel-replay').addEventListener('click', () => byId('replay-dialog').close());
+    byId('replay-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const index = Number(byId('replay-index').value);
+      byId('replay-dialog').close();
+      act('new', async () => { await useSession(await request('/api/replay', {index})); });
+    });
+    byId('next-replay').addEventListener('click', () => act('turn', async () => {
+      await post('/api/replay/next', {fast_mode: byId('fast').checked});
+      await refresh();
+    }));
 
     byId('search').addEventListener('input', event => {
       clearTimeout(searchTimer);

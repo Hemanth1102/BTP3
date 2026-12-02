@@ -110,18 +110,14 @@ class LightGBMRanker(Ranker):
                     "Retrain the ranker with the current feature schema."
                 )
 
-    def predict(self, features: List[Dict]) -> List[float]:
-
-        if not features:
-            return []
-
+    def _feature_matrix(self, features):
         missing = [f for f in self.feature_names if f not in features[0]]
         if missing:
             raise ValueError(
                 f"Feature rows are missing model features: {missing[:10]}"
             )
 
-        X = np.array(
+        return np.array(
             [
                 [
                     np.nan if row[f] is None else float(row[f])
@@ -132,4 +128,13 @@ class LightGBMRanker(Ranker):
             dtype=np.float64,
         )
 
-        return self.model.predict(X).tolist()
+    def predict(self, features: List[Dict]) -> List[float]:
+        if not features:
+            return []
+        return self.model.predict(self._feature_matrix(features)).tolist()
+
+    def predict_contributions(self, features):
+        """Return each feature's contribution and the bias in the last column."""
+        if not features:
+            return np.empty((0, len(self.feature_names) + 1))
+        return self.model.predict(self._feature_matrix(features), pred_contrib=True)

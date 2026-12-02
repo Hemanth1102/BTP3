@@ -7,12 +7,21 @@ from typing import Optional
 
 from recommender_v2.training.turns import get_turn_context
 
+from .replay import Replay
+
 
 TOP_K = 20
 
 
 class SessionConflict(ValueError):
     pass
+
+
+def gold_metrics(track_ids, track_id):
+    rank = track_ids.index(track_id) + 1 if track_id in track_ids else None
+    in_top20 = rank is not None and rank <= TOP_K
+    return {"rank": rank, "in_top20": in_top20, "in_pool": rank is not None,
+            "ndcg_at_20": 1 / math.log2(rank + 1) if in_top20 else 0.0}
 
 
 @dataclass
@@ -24,6 +33,8 @@ class Ranking:
     planner_state: Optional[dict]
     timings: dict
     response_notice: Optional[str] = None
+    orderings: dict = field(default_factory=dict)
+    retriever_lengths: dict = field(default_factory=dict)
 
     def as_dict(self):
         return {
@@ -34,12 +45,21 @@ class Ranking:
 
     def selection(self, track):
         track_id = track["track_id"]
-        rank = self.track_ids.index(track_id) + 1 if track_id in self.track_ids else None
-        in_top20 = rank is not None and rank <= TOP_K
         return {
-            "gold": track, "in_top20": in_top20, "in_pool": rank is not None, "rank": rank,
-            "ndcg_at_20": 1 / math.log2(rank + 1) if in_top20 else 0.0,
+            "gold": track, **gold_metrics(self.track_ids, track_id),
             "sources": self.sources.get(track_id, []),
+            "comparisons": {name: gold_metrics(ids, track_id) for name, ids in self.orderings.items()},
+        }
+
+    def trace(self, selection):
+        state = self.planner_state or {}
+        hits = {source["retriever"]: source["rank"] for source in selection["sources"]} if selection else {}
+        return {
+            "intent": state.get("intent"), "artists": state.get("artist_names", []), "albums": state.get("album_names", []),
+            "pool_size": len(self.track_ids), "timings": self.timings,
+            "retrievers": [{"name": name, "length": length, "gold_rank": hits.get(name),
+                            "found_gold": name in hits if selection else None}
+                           for name, length in self.retriever_lengths.items()],
         }
 
 
@@ -64,11 +84,14 @@ class Turn:
         return {
             "turn_number": self.number, "message": self.message, "fast_mode": self.fast_mode,
             "progress": self.progress, "selection": self.selection,
-            **(self.ranking.as_dict() if self.ranking else {}),
+            **({**self.ranking.as_dict(), "trace": self.ranking.trace(self.selection)} if self.ranking else {}),
         }
 
-    def metrics(self):
-        return {"turn_number": self.number, "message": self.message, "fast_mode": self.fast_mode, **self.selection}
+    def metrics(self, *, export=False):
+        metrics = {"turn_number": self.number, "message": self.message, "fast_mode": self.fast_mode, **self.selection}
+        if not export:
+            metrics["trace"] = self.ranking.trace(self.selection)
+        return metrics
 
 
 @dataclass
@@ -78,12 +101,21 @@ class Session:
     completed: list = field(default_factory=list)
     pending: Optional[Turn] = None
     lock: Lock = field(default_factory=Lock, repr=False)
+    replay: Optional[Replay] = None
 
     def start(self, message, fast_mode):
         if self.pending is not None:
             raise SessionConflict("Finish the current turn and pick its gold track first.")
-        turn = Turn(len(self.completed) + 1, message, fast_mode)
-        context = get_turn_context(self.transcript() + turn.transcript(), turn.number, require_ground_truth=False)
+        number = len(self.completed) + 1
+        if self.replay is not None:
+            if number > self.replay.turn_count:
+                raise SessionConflict("This dev session has finished.")
+            # Preserve the original earlier messages, as offline inference does.
+            context = self.replay.context(number)
+            turn = Turn(number, context.latest_user_message, fast_mode)
+        else:
+            turn = Turn(number, message, fast_mode)
+            context = get_turn_context(self.transcript() + turn.transcript(), number, require_ground_truth=False)
         self.pending = turn
         return turn, context
 
@@ -106,7 +138,7 @@ class Session:
         return [message for turn in self.completed for message in turn.transcript()]
 
     def snapshot(self, *, export=False):
-        metrics = [turn.metrics() for turn in self.completed]
+        metrics = [turn.metrics(export=export) for turn in self.completed]
         count = len(metrics)
         result = {
             "session_id": self.session_id, "user_id": self.user_id,
@@ -114,6 +146,8 @@ class Session:
             "mean_ndcg_at_20": sum(turn["ndcg_at_20"] for turn in metrics) / count if count else 0.0,
             "pool_hit_rate": sum(turn["in_pool"] for turn in metrics) / count if count else 0.0,
         }
+        if self.replay is not None:
+            result["replay"] = self.replay.as_dict()
         if not export:
             active = self.pending or (self.completed[-1] if self.completed else None)
             if self.pending is not None:

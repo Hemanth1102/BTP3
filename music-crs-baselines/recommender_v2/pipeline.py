@@ -287,12 +287,12 @@ class RecommenderV2:
 
         return self.rank_candidates(features)[: self.final_k]
 
-    def rank_candidates(self, features) -> List[str]:
+    def rank_candidates(self, features, *, ranker=None) -> List[str]:
         """Rank the full candidate pool, preserving candidate order for ties."""
         if not features:
             return []
 
-        scores = self.ranker.predict(features)
+        scores = (self.ranker if ranker is None else ranker).predict(features)
 
         order = sorted(
             range(len(features)),
