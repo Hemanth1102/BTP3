@@ -9,6 +9,8 @@ results/recall_*.md
 # generated data / models / caches
 *.csv
 *.csv.*
+*.parquet
+*.parquet.meta.json
 *.jsonl
 *.done
 models/
